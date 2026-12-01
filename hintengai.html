@@ -60,6 +60,7 @@ h3{font-size:17px;font-weight:700;margin-bottom:14px}
 .mb .btn{width:100%;justify-content:flex-start;margin-bottom:8px}.mb .grid .btn{margin:0}
 #tz{position:fixed;top:calc(12px + env(safe-area-inset-top));right:12px;z-index:80;display:grid;gap:8px;width:min(340px,calc(100vw - 24px))}
 .toast{background:var(--tx);color:var(--bg);padding:12px 16px;border-radius:12px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.25)}.toast.er{background:var(--er);color:#fff}
+.gen{display:flex;gap:12px;align-items:center;padding:12px 16px;margin-bottom:16px;background:var(--br2);border:1px solid var(--bd);border-radius:16px}.gen[hidden]{display:none}.gen .grow{gap:4px}
 .tabs{display:none}
 @media(min-width:700px){.mo{align-items:center}.sh{border-radius:22px}}
 @media(max-width:860px){.app{grid-template-columns:1fr}.side{display:none}.brand.m{display:flex}main{padding-bottom:120px}.g2{grid-template-columns:1fr}
@@ -74,6 +75,7 @@ h3{font-size:17px;font-weight:700;margin-bottom:14px}
 <aside class="side"><div class="brand" id="lg1"></div><nav id="nav"></nav><div id="qt"></div></aside>
 <main>
 <header class="top"><div class="brand m" id="lg2"></div><button class="btn" data-a="chs"><span class="dot"></span><span class="cn" id="cn"></span></button><button class="btn sq" data-a="theme" id="bth" aria-label="Changer de thème"></button></header>
+<div class="gen" id="gen" hidden></div>
 <div id="scr"></div>
 </main>
 </div>
@@ -105,23 +107,23 @@ S.queue.forEach(q=>{if(q.status==='generating'){q.status='error';q.msg='Généra
 /* ---------- Agnes ---------- */
 const AG={B:'https://apihub.agnes-ai.com/v1',P:'https://apihub.agnes-ai.com/agnesapi',T:'agnes-2.5-flash',I:'agnes-image-2.1-flash',V:'agnes-video-v2.0'},J={'Content-Type':'application/json'};
 const keysGet=()=>(localStorage.getItem(KK)||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);let ki=0;
-async function af(url,o={},tries=5){let err;for(let a=0;a<tries;a++){try{const k=keysGet();if(!k.length)throw Object.assign(new Error('Aucune clé Agnes configurée.'),{fatal:1});const kx=o.key!=null?o.key%k.length:(ki=(ki+1)%k.length);const r=await fetch(url,{method:o.method||'GET',headers:{...(o.headers||{}),Authorization:'Bearer '+k[kx]},body:o.body});if(r.ok){r.kx=kx;return r}if(r.status===401||r.status===403)throw Object.assign(new Error('Clé Agnes refusée (code '+r.status+').'),{fatal:1});if(r.status===429){await sleep((20+a*15)*1000);continue}if([500,502,503,504,520,522,524].includes(r.status)){await sleep((8+a*6)*1000);continue}throw new Error('Erreur '+r.status+' : '+(await r.text()).slice(0,150))}catch(e){err=e;if(e.fatal)throw e;await sleep(Math.min(8000,1000+a*1000))}}throw err||new Error('Service Agnes injoignable.')}
+async function af(url,o={},tries=5){let err,last;for(let a=0;a<tries;a++){try{const k=keysGet();if(!k.length)throw Object.assign(new Error('Aucune clé Agnes configurée.'),{fatal:1});const kx=o.key!=null&&a===0?o.key%k.length:(ki=(ki+1)%k.length);const r=await fetch(url,{method:o.method||'GET',headers:{...(o.headers||{}),Authorization:'Bearer '+k[kx]},body:o.body});if(r.ok){r.kx=kx;return r}if(r.status===401||r.status===403)throw Object.assign(new Error('Clé Agnes refusée (code '+r.status+').'),{fatal:1});last=r.status;if(r.status===429){await sleep((20+a*15)*1000);continue}if([500,502,503,504,520,522,524].includes(r.status)){await sleep((8+a*6)*1000);continue}throw new Error('Erreur '+r.status+' : '+(await r.text()).slice(0,150))}catch(e){err=e;if(e.fatal)throw e;await sleep(Math.min(8000,1000+a*1000))}}throw err?(err instanceof TypeError?new Error('Connexion impossible à Agnes (réseau, ou accès refusé depuis le site).'):err):new Error('Agnes est surchargé ou ne répond pas (code '+last+').')}
 async function chat(p){const r=await af(AG.B+'/chat/completions',{method:'POST',headers:J,body:JSON.stringify({model:AG.T,messages:[{role:'system',content:'Tu réponds toujours en JSON strict, valide, sans markdown.'},{role:'user',content:p}],temperature:.75,max_tokens:4000})});const c=(await r.json()).choices?.[0]?.message?.content;if(!c)throw new Error('Réponse vide du service texte.');return c}
 async function image(p,size,key){const r=await af(AG.B+'/images/generations',{method:'POST',headers:J,body:JSON.stringify({model:AG.I,prompt:p,n:1,size,extra_body:{response_format:'url'}}),key});const d=(await r.json()).data?.[0];if(!d)throw new Error('Aucune image reçue.');return d.url||'data:image/png;base64,'+d.b64_json}
 async function video(p,img,key){const r=await af(AG.B+'/videos',{method:'POST',headers:J,body:JSON.stringify({model:AG.V,prompt:p,num_frames:145,frame_rate:24,image:img}),key});const d=await r.json(),id=d.video_id||d.id||d.task_id;if(!id)throw new Error('Identifiant vidéo manquant.');return poll(id,r.kx)}
 const PU=[id=>`${AG.P}?video_id=${encodeURIComponent(id)}&model_name=${AG.V}`,id=>`${AG.B}/videos/${encodeURIComponent(id)}`,id=>`${AG.B}/videos/${encodeURIComponent(id)}/status`];
-async function poll(id,kx){await sleep(45000);const w=[8,8,12,12,20,20,25];for(let a=0;a<100;a++){if(a)await sleep(w[Math.min(a-1,6)]*1000);for(const u of PU){try{const d=await(await af(u(id),{key:kx},1)).json(),s=d.status;if(['completed','succeeded','done'].includes(s)){const url=d.metadata?.url||d.url||d.output?.url;if(url)return url;throw Object.assign(new Error('Vidéo terminée sans lien.'),{fatal:1})}if(['failed','error','cancelled'].includes(s))throw Object.assign(new Error('La génération vidéo a échoué.'),{fatal:1});break}catch(e){if(e.fatal)throw e}}}throw new Error('Délai dépassé pour la vidéo.')}
+async function poll(id,kx){await sleep(45000);const w=[8,8,12,12,20,20,25];for(let a=0;a<100;a++){if(STOP)throw Object.assign(new Error('Génération arrêtée.'),{fatal:1});if(a)await sleep(w[Math.min(a-1,6)]*1000);for(const u of PU){try{const d=await(await af(u(id),{key:kx},1)).json(),s=d.status;if(['completed','succeeded','done'].includes(s)){const url=d.metadata?.url||d.url||d.output?.url;if(url)return url;throw Object.assign(new Error('Vidéo terminée sans lien.'),{fatal:1})}if(['failed','error','cancelled'].includes(s))throw Object.assign(new Error('La génération vidéo a échoué.'),{fatal:1});break}catch(e){if(e.fatal)throw e}}}throw new Error('Délai dépassé pour la vidéo.')}
 function extractJson(t){if(!t)return null;let c=String(t).trim();const m=c.match(/```(?:json)?\s*([\s\S]*?)```/);if(m)c=m[1];const a=c.indexOf('{');if(a<0)return null;c=c.slice(a);const b=c.lastIndexOf('}');if(b>0)c=c.slice(0,b+1);let o='',s=false,e=false;for(const ch of c){if(e){o+=ch;e=false;continue}if(ch==='\\'){o+=ch;e=true;continue}if(ch==='"'){s=!s;o+=ch;continue}o+=s&&ch==='\n'?'\\n':s&&ch==='\r'?'':s&&ch==='\t'?'\\t':ch}o=o.replace(/,\s*([}\]])/g,'$1');try{return JSON.parse(o)}catch(x){const st=[];let q=false;e=false;for(const ch of o){if(e){e=false;continue}if(ch==='\\'){e=true;continue}if(ch==='"'){q=!q;continue}if(q)continue;if(ch==='{'||ch==='[')st.push(ch);else if(ch==='}'||ch===']')st.pop()}let r=o+(q?'"':'');while(st.length)r+=st.pop()==='{'?'}':']';try{return JSON.parse(r)}catch(y){return null}}}
 
 /* ---------- Génération ---------- */
-let BUSY=false;
+let BUSY=false,STOP=false;
 async function generate(it){
   if(BUSY){toast('Une génération est déjà en cours. Attendez qu’elle se termine.','er');return}
   if(!keysGet().length){toast('Ajoutez d’abord une clé Agnes dans Paramètres.','er');return A.go('settings')}
   const ch=S.characters.filter(c=>(it.characters||[]).includes(c.id)),st=S.styles.find(x=>x.id===it.style)||{};
   const look=`Style visuel : ${st.name||'libre'}, ${st.description||''}. `+(ch.length?'Personnages (toujours identiques) : '+ch.map(c=>`${c.name}, ${[c.description,c.origin,c.skin,c.hair,c.outfit].filter(Boolean).join(', ')}`).join(' ; ')+'.':'');
   const step=(p,m)=>{it.status='generating';it.progress=Math.round(p);it.msg=m;paint(it)};
-  BUSY=true;
+  BUSY=true;STOP=false;
   try{
     const n=it.scenes_n||3;
     if(!it.scenes||!it.scenes.length){
@@ -135,18 +137,18 @@ async function generate(it){
     const N=it.scenes.length,K=keysGet().length,fmt=it.format==='h'?'1792x1024':'1024x1792';
     let nx=0,dn=it.scenes.filter(x=>x.videoUrl).length;
     step(15+dn/N*80,`Fabrication de ${N-dn} scène(s) en parallèle avec ${Math.min(K,N-dn)} clé(s)…`);
-    const work=async w=>{while(nx<N){const s=it.scenes[nx++];if(s.videoUrl)continue;
+    const work=async w=>{await sleep(w*3000);while(nx<N&&!STOP){const s=it.scenes[nx++];if(s.videoUrl)continue;
       if(!s.img){s.img=await image(look+' '+s.visual,fmt,w);S.quotas.images_used++;if(!it.thumb)it.thumb=s.img;paint(it)}
       s.videoUrl=await video(s.action,s.img,w);S.quotas.video_used+=6;dn++;step(15+dn/N*80,`${dn} scène(s) terminée(s) sur ${N}…`)}};
     const rs=await Promise.allSettled(Array.from({length:Math.max(1,Math.min(K,N))},(_,w)=>work(w)));
-    const bad=rs.find(r=>r.status==='rejected');if(bad)throw bad.reason;
+    const bad=rs.find(r=>r.status==='rejected');if(bad)throw bad.reason;if(STOP)throw new Error('Génération arrêtée.');
     it.status='ready';it.progress=100;it.msg='';S.activities.unshift({t:Date.now(),msg:`Vidéo « ${it.title} » prête`});
     const go=RUN===it.id;if(go){RUN=null;S.createDraft=clone(DEF.createDraft)}
-    save();toast('Vidéo prête !');if(go)A.go('queue');else{paint(it);quota()}
+    save();toast('Vidéo prête !');if(go&&S.screen==='create')A.go('queue');else{paint(it);quota()}
   }catch(e){it.status='error';it.msg=e.message+' Relancez : la génération reprend où elle s’est arrêtée.';if(RUN===it.id)RUN=null;paint(it);toast(e.message,'er')}finally{BUSY=false}
 }
 function strip(it){const sc=it.scenes||[],n=it.scenes_n||sc.length||3;return `<div class="strip ${it.format==='h'?'h':''}" id="strip">`+Array.from({length:n},(_,i)=>{const s=sc[i]||{};return `<div class="fr ${s.videoUrl?'done':it.status==='generating'&&(s.img||i===sc.length||!sc.length&&!i)?'w':''}">${s.img?`<img src="${esc(s.img)}" alt="">`:''}<span>${i+1}</span></div>`}).join('')+'</div>'}
-function paint(it){save();const g=$('#gm');if(RUN===it.id&&g){g.textContent=it.msg||'';$('#gb').style.width=it.progress+'%';$('#strip').outerHTML=strip(it)}else if(['queue','dashboard'].includes(S.screen))drawScr();quota()}
+function paint(it){save();const g=$('#gm');if(RUN===it.id&&g){g.textContent=it.msg||'';$('#gb').style.width=it.progress+'%';$('#strip').outerHTML=strip(it)}else if(['queue','dashboard'].includes(S.screen))drawScr();quota();banner()}
 
 /* ---------- Vues ---------- */
 const ST={to_do:['À faire',''],generating:['En cours','br'],ready:['Prête','ok'],error:['À relancer','er'],published:['Publiée','ok']};
@@ -154,7 +156,7 @@ const NL=id=>S.networks.find(n=>n.id===id)?.label||id;
 const head=(t,p,a='')=>`<div class="hd"><div><h1>${t}</h1><p>${p}</p></div>${a}</div>`;
 const empty=(t,b='')=>`<p class="mu">${t}</p>${b}`;
 function qrow(x,full){const[l,c]=ST[x.status]||[x.status,''];
-  return `<div class="qr"><div class="th">${x.thumb?`<img src="${esc(x.thumb)}" alt="">`:ic('film')}</div><div class="qi"><b>${esc(x.title)}</b><small>${esc(x.msg&&x.status!=='ready'?x.msg:rel(x.createdAt))}</small>${['generating','error'].includes(x.status)?`<div class="bar"><i style="width:${x.progress||0}%"></i></div>`:''}</div><div class="qa">${chip(l,c)}${full?(['ready','published'].includes(x.status)?`<button class="btn sm" data-a="view" data-i="${x.id}">${ic('play')}Voir</button>`:x.status==='generating'?'':`<button class="btn sm p" data-a="gen" data-i="${x.id}">${x.status==='error'?'Relancer':'Générer'}</button>`)+`<button class="btn sm sq dg" data-a="del" data-k="queue" data-i="${x.id}" aria-label="Supprimer">${ic('trash')}</button>`:''}</div></div>`}
+  return `<div class="qr"><div class="th">${x.thumb?`<img src="${esc(x.thumb)}" alt="">`:ic('film')}</div><div class="qi"><b>${esc(x.title)}</b><small>${esc(x.msg&&x.status!=='ready'?x.msg:rel(x.createdAt))}</small>${['generating','error'].includes(x.status)?`<div class="bar"><i style="width:${x.progress||0}%"></i></div>`:''}</div><div class="qa">${chip(l,c)}${full?(['ready','published'].includes(x.status)?`<button class="btn sm" data-a="view" data-i="${x.id}">${ic('play')}Voir</button>`:x.status==='generating'?'<button class="btn sm" data-a="stop">Arrêter</button>':`<button class="btn sm p" data-a="gen" data-i="${x.id}">${x.status==='error'?'Relancer':'Générer'}</button>`)+`<button class="btn sm sq dg" data-a="del" data-k="queue" data-i="${x.id}" aria-label="Supprimer">${ic('trash')}</button>`:''}</div></div>`}
 const qb=(l,u,t)=>`<div class="qb"><span>${l}</span><small>${u} sur ${t}</small><div class="bar"><i style="width:${Math.min(100,u/t*100)}%"></i></div></div>`;
 function vDash(){const q=S.quotas,done=S.queue.filter(x=>x.status==='ready'||x.status==='published').length;
   return `<section class="hero"><div><h2>Quelle vidéo créer aujourd’hui ?</h2><p>Décrivez l’idée, choisissez vos personnages et votre style. HINTENG AI écrit le scénario, dessine chaque scène et l’anime.</p></div><button class="btn sun" data-a="go" data-i="create">${ic('spark')}Nouvelle vidéo</button></section>
@@ -185,12 +187,13 @@ const VW={dashboard:vDash,create:vCreate,queue:vQueue,channels:vCh,characters:vC
 const NAV=[['Studio',[['dashboard','Accueil','home'],['create','Créer une vidéo','spark'],['queue','File d’attente','list']]],['Ressources',[['channels','Chaînes','tv'],['characters','Personnages','users'],['styles','Styles','palette']]],['Diffusion',[['publish','Publication','send'],['settings','Paramètres','cog']]]];
 function quota(){const q=S.quotas;$('#qt').innerHTML=`<b>Quota vidéo Agnes</b><small>${q.video_used} sur ${q.video_total} secondes</small><div class="bar"><i style="width:${Math.min(100,q.video_used/q.video_total*100)}%"></i></div>`}
 function drawScr(){$('#scr').innerHTML=(VW[S.screen]||vDash)()}
+function banner(){const it=S.queue.find(x=>x.status==='generating'),b=$('#gen');if(!it){b.hidden=true;return}b.hidden=false;b.innerHTML=`<div class="grow"><b>Génération en cours : ${esc(it.title)}</b><small>${esc(it.msg||'')}</small><div class="bar"><i style="width:${it.progress||0}%"></i></div></div><button class="btn sm" data-a="go" data-i="queue">Voir</button><button class="btn sm dg" data-a="stop">Arrêter</button>`}
 function draw(){document.documentElement.classList.toggle('dk',S.theme==='dark');
   if(!S.channels.find(c=>c.id===S.currentChannelId))S.currentChannelId=S.channels[0]?.id;
   $('#lg1').innerHTML=$('#lg2').innerHTML=LOGO;
   $('#nav').innerHTML=NAV.map(([g,it])=>`<div class="ng">${g}</div>`+it.map(([id,l,i])=>`<button class="ni ${S.screen===id?'on':''}" data-a="go" data-i="${id}">${ic(i)}${l}</button>`).join('')).join('');
   $('#tabs').innerHTML=[['dashboard','Accueil','home'],['queue','File','list'],['create','Créer','spark','c'],['publish','Publier','send'],['more','Plus','more']].map(([id,l,i,c])=>`<button class="tb ${c?'c':''} ${S.screen===id?'on':''}" data-a="${id==='more'?'more':'go'}" data-i="${id}">${ic(i)}<span>${l}</span></button>`).join('');
-  $('#cn').textContent=S.channels.find(c=>c.id===S.currentChannelId)?.name||'—';$('#bth').innerHTML=ic(S.theme==='dark'?'sun':'moon');quota();drawScr()}
+  $('#cn').textContent=S.channels.find(c=>c.id===S.currentChannelId)?.name||'—';$('#bth').innerHTML=ic(S.theme==='dark'?'sun':'moon');quota();banner();drawScr()}
 
 /* ---------- Fenêtres et messages ---------- */
 function modal(title,body,acts){const w=el(`<div class="bk"></div><div class="sh" role="dialog" aria-modal="true"><div class="mh"><b>${esc(title)}</b><button class="btn sm sq" aria-label="Fermer">${ic('x')}</button></div><div class="mb"></div><div class="mf"></div></div>`,'mo');
@@ -217,6 +220,7 @@ mk(){const d=S.createDraft;return{id:uid('q'),title:d.brief.slice(0,60),brief:d.
 launch(){if(RUN||BUSY)return toast('Une génération est déjà en cours.','er');const it=A.mk();S.queue.unshift(it);RUN=it.id;save();$('#lb').disabled=true;generate(it)},
 saveq(){S.queue.unshift(A.mk());S.createDraft=clone(DEF.createDraft);save();toast('Vidéo ajoutée à la file.');A.go('queue')},
 gen(i){const it=S.queue.find(x=>x.id===i);if(it&&!BUSY)toast('Génération lancée.');if(it)generate(it)},
+stop(){STOP=true;toast('Arrêt en cours, quelques secondes…')},
 view(i){const x=S.queue.find(q=>q.id===i);modal(x.title,el((x.scenes||[]).map((s,n)=>`<div class="sc"><video controls playsinline preload="metadata" src="${esc(s.videoUrl||'')}" poster="${esc(s.img||'')}"></video><div><b>Scène ${n+1}</b><p class="mu">${esc(s.narration)}</p>${s.videoUrl?`<a class="btn sm" href="${esc(s.videoUrl)}" target="_blank" rel="noopener" style="margin-top:8px">${ic('dl')}Ouvrir et enregistrer</a>`:''}</div></div>`).join('')||'<p class="mu">Aucune scène enregistrée.</p>'))},
 del(i,b){const k=b.dataset.k;if(k==='channels'&&S.channels.length<2)return toast('Gardez au moins une chaîne.','er');if(!confirm('Supprimer cet élément ?'))return;S[k]=S[k].filter(x=>x.id!==i);save();draw()},
 edit(i,b){const k=b.dataset.k,c=EF[k],o=S[k].find(x=>x.id===i)||{};const w=el(c.f.map(([n,l,t])=>fld(n,l,o[n],t)).join(''));
